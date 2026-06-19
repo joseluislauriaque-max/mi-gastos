@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -25,8 +26,14 @@
   }
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg3);color:var(--text);min-height:100vh}
   .topbar{background:var(--bg);border-bottom:0.5px solid var(--border);padding:1rem 1.25rem;position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:.75rem}
-  .topbar h1{font-size:17px;font-weight:600}
+  .topbar h1{font-size:17px;font-weight:600;flex:1}
   .topbar .icon{width:34px;height:34px;background:var(--green-bg);border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--green)}
+  .sync-status{font-size:12px;display:flex;align-items:center;gap:5px}
+  .sync-dot{width:8px;height:8px;border-radius:50%;background:#aaa;flex-shrink:0}
+  .sync-dot.ok{background:var(--green)}
+  .sync-dot.error{background:#e24b4a}
+  .sync-dot.loading{background:#EF9F27;animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
   .container{max-width:680px;margin:0 auto;padding:1rem}
   .card{background:var(--bg);border-radius:var(--radius-lg);border:0.5px solid var(--border);padding:1.25rem;margin-bottom:.875rem}
   .card-title{font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:1rem}
@@ -43,6 +50,7 @@
   .btn:active{transform:scale(.98)}
   .btn.primary{background:var(--green);color:#fff;border-color:var(--green)}
   .btn.primary:hover{background:#178a65}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
   .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:.25rem}
   .divider{height:0.5px;background:var(--border);margin:1.1rem 0}
   .add-cat-row{display:flex;gap:8px;align-items:center}
@@ -83,6 +91,8 @@
   .tabs{display:flex;gap:4px;background:var(--bg2);border-radius:10px;padding:3px;margin-bottom:1rem}
   .tab{flex:1;text-align:center;padding:7px;font-size:13px;font-weight:500;border-radius:8px;cursor:pointer;color:var(--text2);border:none;background:none;transition:all .15s}
   .tab.active{background:var(--bg);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,0.12)}
+  .toast{position:fixed;bottom:1.5rem;left:50%;transform:translateX(-50%);background:#1a1a1a;color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:999;white-space:nowrap}
+  .toast.show{opacity:1}
 </style>
 </head>
 <body>
@@ -90,11 +100,16 @@
 <div class="topbar">
   <div class="icon"><i class="ti ti-wallet" style="font-size:18px"></i></div>
   <h1>Mis Gastos</h1>
+  <div class="sync-status">
+    <div class="sync-dot" id="syncDot"></div>
+    <span id="syncText" style="color:var(--text2)">Conectando...</span>
+  </div>
 </div>
+
+<div class="toast" id="toast"></div>
 
 <div class="container">
 
-  <!-- AGREGAR GASTO -->
   <div class="card">
     <div class="card-title">Agregar gasto</div>
     <div class="form-row cols3">
@@ -119,7 +134,7 @@
       <div></div>
     </div>
     <div class="btn-row">
-      <button class="btn primary" onclick="agregarGasto()"><i class="ti ti-plus"></i> Agregar</button>
+      <button class="btn primary" id="btnAgregar" onclick="agregarGasto()"><i class="ti ti-plus"></i> Agregar</button>
     </div>
 
     <div class="divider"></div>
@@ -132,7 +147,6 @@
     <div class="tags" id="catExtra"></div>
   </div>
 
-  <!-- RESUMEN Y FILTROS -->
   <div class="card">
     <div class="tabs">
       <button class="tab active" onclick="setTab('resumen',this)">Resumen</button>
@@ -140,7 +154,6 @@
       <button class="tab" onclick="setTab('exportar',this)">Exportar</button>
     </div>
 
-    <!-- RESUMEN -->
     <div id="tab-resumen">
       <div class="card-title">Filtros</div>
       <div class="filters">
@@ -164,7 +177,6 @@
       </div>
     </div>
 
-    <!-- DETALLE -->
     <div id="tab-detalle" style="display:none">
       <table>
         <thead><tr><th>Fecha</th><th>Categoría</th><th>Nota</th><th class="num">Monto</th><th></th></tr></thead>
@@ -173,7 +185,6 @@
       <div id="empty" class="empty" style="display:none"><i class="ti ti-mood-empty"></i>No hay gastos para mostrar</div>
     </div>
 
-    <!-- EXPORTAR -->
     <div id="tab-exportar" style="display:none">
       <div class="card-title">Exportar a Excel</div>
       <div class="export-row">
@@ -185,11 +196,12 @@
       </div>
       <p style="font-size:12px;color:var(--text2);margin-top:.75rem">El archivo incluye el detalle y un resumen por categoría con porcentajes.</p>
     </div>
-
   </div>
 </div>
 
 <script>
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzpJAIRDaKIxSUx6W-99vr0zFncxmD-UwqCiskr5quutgqoZT0seSw6RX-daJquq_-Z6w/exec';
+
 const PALETA=[
   {bg:'#E6F1FB',tx:'#0C447C',ch:'#378ADD'},{bg:'#E1F5EE',tx:'#085041',ch:'#1D9E75'},
   {bg:'#EEEDFE',tx:'#3C3489',ch:'#7F77DD'},{bg:'#FAECE7',tx:'#712B13',ch:'#D85A30'},
@@ -203,9 +215,57 @@ let catColors={};
 CATS_BASE.forEach((c,i)=>catColors[c]=PALETA[i%PALETA.length]);
 function colorFor(cat){if(!catColors[cat])catColors[cat]=PALETA[Object.keys(catColors).length%PALETA.length];return catColors[cat]}
 
-let gastos=[],catsExtra=[];
-try{const g=localStorage.getItem('gastos_v4');const ce=localStorage.getItem('cats_extra_v4');if(g)gastos=JSON.parse(g);if(ce)catsExtra=JSON.parse(ce);}catch(e){}
-function guardar(){try{localStorage.setItem('gastos_v4',JSON.stringify(gastos));localStorage.setItem('cats_extra_v4',JSON.stringify(catsExtra));}catch(e){}}
+let gastos=[];
+let catsExtra=[];
+try{const ce=localStorage.getItem('cats_extra_v4');if(ce)catsExtra=JSON.parse(ce);}catch(e){}
+
+function guardarCats(){try{localStorage.setItem('cats_extra_v4',JSON.stringify(catsExtra));}catch(e){}}
+
+function setSyncStatus(estado){
+  const dot=document.getElementById('syncDot');
+  const txt=document.getElementById('syncText');
+  if(estado==='ok'){dot.className='sync-dot ok';txt.textContent='Sincronizado';}
+  else if(estado==='error'){dot.className='sync-dot error';txt.textContent='Sin conexión';}
+  else{dot.className='sync-dot loading';txt.textContent='Sincronizando...';}
+}
+
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+
+async function cargarDesdeSheets(){
+  setSyncStatus('loading');
+  try{
+    const res=await fetch(SCRIPT_URL);
+    const data=await res.json();
+    gastos=data.gastos.map(g=>({...g,monto:parseFloat(g.monto),id:parseInt(g.id)||Date.now()}));
+    setSyncStatus('ok');
+    renderTodo();
+  }catch(e){
+    setSyncStatus('error');
+    try{const g=localStorage.getItem('gastos_v4');if(g)gastos=JSON.parse(g);}catch(e2){}
+    renderTodo();
+  }
+}
+
+async function guardarEnSheets(){
+  setSyncStatus('loading');
+  try{
+    localStorage.setItem('gastos_v4',JSON.stringify(gastos));
+    await fetch(SCRIPT_URL,{
+      method:'POST',
+      body:JSON.stringify({action:'save',gastos}),
+    });
+    setSyncStatus('ok');
+    showToast('✓ Guardado en la nube');
+  }catch(e){
+    setSyncStatus('error');
+    showToast('Sin conexión — guardado local');
+  }
+}
+
 function todasCats(){return[...CATS_BASE,...catsExtra]}
 
 function poblarSelects(){
@@ -232,26 +292,29 @@ function agregarCategoria(){
   const nombre=inp.value.trim().toUpperCase();
   if(!nombre)return;
   if(todasCats().includes(nombre)){alert('Esa categoría ya existe');return}
-  catsExtra.push(nombre);guardar();poblarSelects();renderCatsExtra();inp.value='';
+  catsExtra.push(nombre);guardarCats();poblarSelects();renderCatsExtra();inp.value='';
 }
-function eliminarCat(cat){catsExtra=catsExtra.filter(c=>c!==cat);guardar();poblarSelects();renderCatsExtra();renderTodo();}
+function eliminarCat(cat){catsExtra=catsExtra.filter(c=>c!==cat);guardarCats();poblarSelects();renderCatsExtra();renderTodo();}
 
 function hoy(){return new Date().toISOString().slice(0,10)}
 document.getElementById('fecha').value=hoy();
 
-function agregarGasto(){
+async function agregarGasto(){
   const monto=parseFloat(document.getElementById('monto').value);
   const fecha=document.getElementById('fecha').value;
   const cat=document.getElementById('categoria').value;
   const nota=document.getElementById('nota').value.trim();
   if(!monto||monto<=0){alert('Ingresá un monto válido');return}
   if(!fecha){alert('Seleccioná una fecha');return}
+  const btn=document.getElementById('btnAgregar');
+  btn.disabled=true;
   gastos.push({id:Date.now(),monto,fecha,cat,nota});
-  guardar();
   document.getElementById('monto').value='';
   document.getElementById('nota').value='';
   document.getElementById('fecha').value=hoy();
   renderTodo();
+  await guardarEnSheets();
+  btn.disabled=false;
 }
 
 function filtrar(){
@@ -266,7 +329,7 @@ function filtrar(){
   }).sort((a,b)=>b.fecha.localeCompare(a.fecha));
 }
 
-function fmt(n){return'$'+n.toLocaleString('es-UY',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function fmt(n){return'$'+Number(n).toLocaleString('es-UY',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function badge(cat){const c=colorFor(cat);return`<span class="badge" style="background:${c.bg};color:${c.tx}">${cat}</span>`}
 
 let barInst=null,pieInst=null;
@@ -330,8 +393,18 @@ function renderTodo(){
   renderTabla(lista);
 }
 
-function eliminar(id){if(!confirm('¿Eliminar este gasto?'))return;gastos=gastos.filter(g=>g.id!==id);guardar();renderTodo();}
-function limpiarFiltros(){['fDesde','fHasta'].forEach(id=>document.getElementById(id).value='');document.getElementById('fCat').value='';renderTodo();}
+async function eliminar(id){
+  if(!confirm('¿Eliminar este gasto?'))return;
+  gastos=gastos.filter(g=>g.id!==id);
+  renderTodo();
+  await guardarEnSheets();
+}
+
+function limpiarFiltros(){
+  ['fDesde','fHasta'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('fCat').value='';
+  renderTodo();
+}
 
 function exportarExcel(){
   const desde=document.getElementById('eDesde').value;
@@ -367,7 +440,9 @@ function setTab(tab,el){
   });
 }
 
-poblarSelects();renderCatsExtra();renderTodo();
+poblarSelects();
+renderCatsExtra();
+cargarDesdeSheets();
 </script>
 </body>
 </html>
